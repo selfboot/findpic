@@ -90,6 +90,9 @@ const idleSummary: RunSummary = {
   resultCount: 0,
 };
 
+const QUERY_PREVIEW_WIDTH = 148;
+const QUERY_PREVIEW_HEIGHT = 104;
+
 function loadSettings(): SearchSettings {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -163,6 +166,73 @@ function useAssetUrl(targetPath: string) {
   return assetUrl;
 }
 
+function useImageNaturalSize(assetUrl: string) {
+  const [imageSize, setImageSize] = useState<{ width: number; height: number } | null>(
+    null
+  );
+
+  useEffect(() => {
+    let active = true;
+
+    if (!assetUrl) {
+      setImageSize(null);
+      return () => {
+        active = false;
+      };
+    }
+
+    const image = new Image();
+    image.onload = () => {
+      if (active) {
+        setImageSize({
+          width: image.naturalWidth,
+          height: image.naturalHeight,
+        });
+      }
+    };
+    image.onerror = () => {
+      if (active) {
+        setImageSize(null);
+      }
+    };
+    image.src = assetUrl;
+
+    return () => {
+      active = false;
+      image.onload = null;
+      image.onerror = null;
+    };
+  }, [assetUrl]);
+
+  return imageSize;
+}
+
+function pickPrimaryMatch(matches: MatchRecord[]) {
+  if (!matches.length) {
+    return null;
+  }
+
+  return matches.reduce((best, current) => (current.score > best.score ? current : best));
+}
+
+function buildContainLayout(
+  width: number,
+  height: number,
+  frameWidth: number,
+  frameHeight: number
+) {
+  const scale = Math.min(frameWidth / width, frameHeight / height);
+  const renderedWidth = width * scale;
+  const renderedHeight = height * scale;
+
+  return {
+    renderedWidth,
+    renderedHeight,
+    offsetX: (frameWidth - renderedWidth) / 2,
+    offsetY: (frameHeight - renderedHeight) / 2,
+  };
+}
+
 function QueryImagePreview({
   imagePath,
   onOpen,
@@ -207,6 +277,65 @@ function ResultImage({ path, alt }: { path: string; alt: string }) {
   }
 
   return <img src={assetUrl} alt={alt} />;
+}
+
+function QueryMatchThumbnail({ match }: { match: MatchRecord | null }) {
+  const assetUrl = useAssetUrl(match?.query_image ?? "");
+  const imageSize = useImageNaturalSize(assetUrl);
+
+  if (!match || !assetUrl) {
+    return <div className="result-fallback">暂无拼接图</div>;
+  }
+
+  if (!imageSize) {
+    return (
+      <div className="query-match-canvas">
+        <img
+          className="query-match-image query-match-image-loading"
+          src={assetUrl}
+          alt={basename(match.query_image)}
+        />
+      </div>
+    );
+  }
+
+  const layout = buildContainLayout(
+    imageSize.width,
+    imageSize.height,
+    QUERY_PREVIEW_WIDTH,
+    QUERY_PREVIEW_HEIGHT
+  );
+
+  return (
+    <div className="query-match-canvas">
+      <img
+        className="query-match-image"
+        src={assetUrl}
+        alt={basename(match.query_image)}
+        style={{
+          width: `${layout.renderedWidth}px`,
+          height: `${layout.renderedHeight}px`,
+          left: `${layout.offsetX}px`,
+          top: `${layout.offsetY}px`,
+        }}
+      />
+      <span
+        className="query-match-focus"
+        style={{
+          left: `${layout.offsetX + (match.segment_rect.x / imageSize.width) * layout.renderedWidth}px`,
+          top: `${layout.offsetY + (match.segment_rect.y / imageSize.height) * layout.renderedHeight}px`,
+          width: `${Math.max(
+            10,
+            (match.segment_rect.width / imageSize.width) * layout.renderedWidth
+          )}px`,
+          height: `${Math.max(
+            10,
+            (match.segment_rect.height / imageSize.height) * layout.renderedHeight
+          )}px`,
+        }}
+      />
+    </div>
+  );
 }
 
 export default function App() {
@@ -684,72 +813,109 @@ export default function App() {
             </div>
           ) : (
             <div className="results-grid">
-              {results.map((result, index) => (
-                <article className="result-item" key={result.candidate_path}>
-                  <div className="result-media">
-                    <ResultImage
-                      path={result.candidate_path}
-                      alt={result.candidate_relative_path}
-                    />
-                  </div>
+              {results.map((result, index) => {
+                const primaryMatch = pickPrimaryMatch(result.matches);
 
-                  <div className="result-body">
-                    <div className="result-head-row">
-                      <div className="result-header">
-                        <h3>{basename(result.candidate_relative_path)}</h3>
-                        <p>{result.candidate_relative_path}</p>
-                      </div>
-                      <div className="result-rank">TOP {index + 1}</div>
-                    </div>
-
-                    <div className="pill-row">
-                      <span className="metric-pill accent">
-                        相似度 {scoreLabel(result.best_score)}
-                      </span>
-                      <span className="metric-pill">匹配 {result.match_count} 处</span>
-                      <span className="metric-pill">
-                        综合分数 {result.total_score.toFixed(3)}
-                      </span>
-                    </div>
-
-                    <div className="result-path-block">
-                      <span className="result-path-label">文件位置</span>
-                      <div className="result-path" title={result.candidate_path}>
-                        {result.candidate_path}
-                      </div>
-                    </div>
-
-                    <div className="match-list">
-                      {result.matches.slice(0, 4).map((match, matchIndex) => (
-                        <div
-                          className="match-row"
-                          key={`${result.candidate_path}-${matchIndex}-${match.segment_label}`}
-                        >
-                          <span>
-                            {basename(match.query_image)} · {match.segment_label}
-                          </span>
-                          <strong>{scoreLabel(match.score)}</strong>
+                return (
+                  <article className="result-item" key={result.candidate_path}>
+                    <div className="result-media-stack">
+                      <div className="result-preview-card">
+                        <div className="result-preview-label">匹配拼接图</div>
+                        <div className="result-preview-frame result-preview-frame-query">
+                          <QueryMatchThumbnail match={primaryMatch} />
                         </div>
-                      ))}
-                    </div>
-                  </div>
+                        <div
+                          className="result-preview-caption"
+                          title={primaryMatch?.query_image || ""}
+                        >
+                          {primaryMatch ? basename(primaryMatch.query_image) : "暂无对应拼接图"}
+                        </div>
+                      </div>
 
-                  <div className="result-side">
-                    <button
-                      className="secondary-button"
-                      onClick={() => openPath(result.candidate_path)}
-                    >
-                      打开图片
-                    </button>
-                    <button
-                      className="ghost-button"
-                      onClick={() => openPath(dirname(result.candidate_path))}
-                    >
-                      打开文件夹
-                    </button>
-                  </div>
-                </article>
-              ))}
+                      <div className="result-preview-card">
+                        <div className="result-preview-label">对应原图</div>
+                        <div className="result-preview-frame">
+                          <ResultImage
+                            path={result.candidate_path}
+                            alt={result.candidate_relative_path}
+                          />
+                        </div>
+                        <div
+                          className="result-preview-caption"
+                          title={result.candidate_relative_path}
+                        >
+                          {basename(result.candidate_relative_path)}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="result-body">
+                      <div className="result-head-row">
+                        <div className="result-header">
+                          <h3>{basename(result.candidate_relative_path)}</h3>
+                          <p>{result.candidate_relative_path}</p>
+                        </div>
+                        <div className="result-rank">TOP {index + 1}</div>
+                      </div>
+
+                      {primaryMatch ? (
+                        <div className="result-match-summary">
+                          <span className="result-match-summary-label">当前对应</span>
+                          <strong>
+                            {basename(primaryMatch.query_image)} · {primaryMatch.segment_label}
+                          </strong>
+                        </div>
+                      ) : null}
+
+                      <div className="pill-row">
+                        <span className="metric-pill accent">
+                          相似度 {scoreLabel(result.best_score)}
+                        </span>
+                        <span className="metric-pill">匹配 {result.match_count} 处</span>
+                        <span className="metric-pill">
+                          综合分数 {result.total_score.toFixed(3)}
+                        </span>
+                      </div>
+
+                      <div className="result-path-block">
+                        <span className="result-path-label">文件位置</span>
+                        <div className="result-path" title={result.candidate_path}>
+                          {result.candidate_path}
+                        </div>
+                      </div>
+
+                      <div className="match-list">
+                        {result.matches.slice(0, 4).map((match, matchIndex) => (
+                          <div
+                            className="match-row"
+                            key={`${result.candidate_path}-${matchIndex}-${match.segment_label}`}
+                          >
+                            <span>
+                              {basename(match.query_image)} · {match.segment_label}
+                            </span>
+                            <strong>{scoreLabel(match.score)}</strong>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="result-side">
+                      <button
+                        className="secondary-button"
+                        onClick={() => openPath(result.candidate_path)}
+                      >
+                        打开图片
+                      </button>
+                      <button
+                        className="ghost-button"
+                        onClick={() => openPath(dirname(result.candidate_path))}
+                      >
+                        打开文件夹
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           )}
         </section>
