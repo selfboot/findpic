@@ -1,0 +1,79 @@
+{
+  "name": "findpic-desktop",
+  "version": "0.2.0",
+  "private": true,
+  "author": "FindPic",
+  "description": "Modern cross-platform desktop app for finding source images from collage screenshots",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev:ui": "vite --config vite.config.ts",
+    "dev:electron": "wait-on tcp:5173 && electron .",
+    "dev": "concurrently -k \"npm:dev:ui\" \"npm:dev:electron\"",
+    "build:ui": "vite build --config vite.config.ts",
+    "build:backend:mac": "PKG_CONFIG_PATH=/opt/homebrew/lib/pkgconfig:/opt/homebrew/opt/opencv/lib/pkgconfig cargo build --release --bin findpic-cli && node scripts/copy-backend.mjs",
+    "build:backend:win": "cargo build --release --target x86_64-pc-windows-gnu --bin findpic-cli && node scripts/copy-backend.mjs",
+    "dist:mac": "npm run build:ui && npm run build:backend:mac && electron-builder --mac dmg zip",
+    "dist:win": "npm run build:ui && npm run build:backend:win && electron-builder --win nsis portable",
+    "dist:win:ci": "npm run build:ui && cargo build --release --bin findpic-cli && node scripts/copy-backend.mjs && electron-builder --win nsis portable",
+    "backend:check": "PKG_CONFIG_PATH=/opt/homebrew/lib/pkgconfig:/opt/homebrew/opt/opencv/lib/pkgconfig cargo check --bin findpic-cli"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.4.1",
+    "concurrently": "^9.1.2",
+    "electron": "^35.0.3",
+    "electron-builder": "^25.1.8",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0",
+    "wait-on": "^8.0.1"
+  },
+  "build": {
+    "appId": "com.findpic.desktop",
+    "productName": "FindPic",
+    "directories": {
+      "output": "release",
+      "buildResources": "ui/public"
+    },
+    "files": [
+      "ui-dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "bundle/bin",
+        "to": "bin",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "asar": true,
+    "mac": {
+      "category": "public.app-category.graphics-design",
+      "target": [
+        "dmg",
+        "zip"
+      ]
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "artifactName": "FindPic-${version}-${os}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "FindPic"
+    }
+  }
+}
