@@ -105,8 +105,23 @@ npm run dist:win
 
 推到 GitHub 后运行它，会在 Windows 环境里输出：
 
-- `FindPic-*.exe` 安装包
 - `FindPic-*.exe` portable 版本
+
+这条工作流现在会自动：
+
+- 用 Chocolatey 安装 `llvm` 和 `opencv`
+- 自动探测 OpenCV 的 `include/lib/bin` 目录并设置 `OPENCV_*` 环境变量
+- 在打包前把 `findpic-cli.exe` 依赖的 OpenCV `*.dll` 一起复制到 `bundle/bin`
+- 用 `electron-builder --win portable` 产出可直接双击运行的 Windows 包
+
+如果你在 Windows 本机手动构建，也可以先安装：
+
+```powershell
+choco install llvm opencv -y
+./scripts/setup-opencv-windows.ps1
+npm ci
+npm run dist:win:portable:ci
+```
 
 ## 关键目录
 

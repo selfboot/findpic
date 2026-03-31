@@ -6,9 +6,15 @@ on:
     tags:
       - "v*"
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
   build-windows:
     runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
 
     steps:
       - name: Checkout
@@ -26,11 +32,17 @@ jobs:
       - name: Cache Rust
         uses: Swatinem/rust-cache@v2
 
+      - name: Install native dependencies
+        run: choco install llvm opencv -y --no-progress
+
+      - name: Configure OpenCV environment
+        run: ./scripts/setup-opencv-windows.ps1
+
       - name: Install npm dependencies
         run: npm ci
 
-      - name: Build Windows desktop app
-        run: npm run dist:win:ci
+      - name: Build portable Windows desktop app
+        run: npm run dist:win:portable:ci
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4

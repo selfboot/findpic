@@ -15,6 +15,8 @@
     "dist:mac": "npm run build:ui && npm run build:backend:mac && electron-builder --mac dmg zip",
     "dist:win": "npm run build:ui && npm run build:backend:win && electron-builder --win nsis portable",
     "dist:win:ci": "npm run build:ui && cargo build --release --bin findpic-cli && node scripts/copy-backend.mjs && electron-builder --win nsis portable",
+    "dist:win:portable": "npm run build:ui && cargo build --release --bin findpic-cli && node scripts/copy-backend.mjs && electron-builder --win portable",
+    "dist:win:portable:ci": "npm run build:ui && cargo build --release --bin findpic-cli && node scripts/copy-backend.mjs && electron-builder --win portable",
     "backend:check": "PKG_CONFIG_PATH=/opt/homebrew/lib/pkgconfig:/opt/homebrew/opt/opencv/lib/pkgconfig cargo check --bin findpic-cli"
   },
   "dependencies": {

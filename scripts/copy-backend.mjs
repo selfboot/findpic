@@ -35,3 +35,108 @@ for (const [relativeSource, outputName] of candidates) {
 if (copied === 0) {
   throw new Error("No backend binaries were found to copy.");
 }
+
+const copiedOpenCvDlls = copyWindowsOpenCvRuntime(outputDir);
+if (copiedOpenCvDlls.length > 0) {
+  console.log(
+    `Copied OpenCV runtime DLLs: ${copiedOpenCvDlls.join(", ")}`
+  );
+} else if (copiedNames.has("findpic-cli.exe") && process.env.FINDPIC_REQUIRE_OPENCV_RUNTIME === "1") {
+  throw new Error(
+    "Windows backend was copied, but no OpenCV runtime DLLs were found. " +
+      "Set FINDPIC_OPENCV_BIN_DIR or OpenCV_DIR correctly before packaging."
+  );
+}
+
+function copyWindowsOpenCvRuntime(destinationDir) {
+  const sourceDir = resolveOpenCvBinDir();
+  if (!sourceDir) {
+    return [];
+  }
+
+  const copiedDlls = [];
+  for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
+    if (!entry.isFile() || !/^opencv_.*\.dll$/i.test(entry.name)) {
+      continue;
+    }
+
+    const source = path.join(sourceDir, entry.name);
+    const destination = path.join(destinationDir, entry.name);
+    fs.copyFileSync(source, destination);
+    copiedDlls.push(entry.name);
+  }
+
+  return copiedDlls;
+}
+
+function resolveOpenCvBinDir() {
+  const candidates = [];
+  const pushCandidate = (candidate) => {
+    if (!candidate) {
+      return;
+    }
+    candidates.push(path.resolve(candidate));
+  };
+
+  pushCandidate(process.env.FINDPIC_OPENCV_BIN_DIR);
+  pushCandidate(process.env.OPENCV_BIN_DIR);
+
+  for (const linkPath of splitPaths(process.env.OPENCV_LINK_PATHS)) {
+    pushCandidate(path.resolve(linkPath, "..", "bin"));
+    pushCandidate(linkPath);
+  }
+
+  const openCvDir = process.env.OpenCV_DIR ?? process.env.OPENCV_DIR;
+  if (openCvDir) {
+    pushCandidate(path.join(openCvDir, "bin"));
+    pushCandidate(path.join(openCvDir, "x64", "vc17", "bin"));
+    pushCandidate(path.join(openCvDir, "x64", "vc16", "bin"));
+    pushCandidate(path.join(openCvDir, "x64", "vc15", "bin"));
+    pushCandidate(path.join(openCvDir, "x64", "vc14", "bin"));
+    pushCandidate(path.join(openCvDir, "x64", "mingw", "bin"));
+  }
+
+  const chocolateyRoots = [
+    "C:/tools/opencv/build",
+    "C:/ProgramData/chocolatey/lib/opencv/tools/build"
+  ];
+  for (const base of chocolateyRoots) {
+    pushCandidate(path.join(base, "bin"));
+    pushCandidate(path.join(base, "x64", "vc17", "bin"));
+    pushCandidate(path.join(base, "x64", "vc16", "bin"));
+    pushCandidate(path.join(base, "x64", "vc15", "bin"));
+    pushCandidate(path.join(base, "x64", "vc14", "bin"));
+  }
+
+  const vcpkgRoot = process.env.VCPKG_ROOT;
+  if (vcpkgRoot) {
+    pushCandidate(path.join(vcpkgRoot, "installed", "x64-windows", "bin"));
+    pushCandidate(path.join(vcpkgRoot, "installed", "x64-windows-static", "bin"));
+  }
+
+  for (const candidate of candidates) {
+    if (!fs.existsSync(candidate) || !fs.statSync(candidate).isDirectory()) {
+      continue;
+    }
+
+    const hasOpenCvDll = fs
+      .readdirSync(candidate)
+      .some((name) => /^opencv_.*\.dll$/i.test(name));
+    if (hasOpenCvDll) {
+      return candidate;
+    }
+  }
+
+  return null;
+}
+
+function splitPaths(rawValue) {
+  if (!rawValue) {
+    return [];
+  }
+
+  return rawValue
+    .split(/[;,]/)
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
