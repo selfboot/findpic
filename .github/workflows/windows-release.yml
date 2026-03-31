@@ -38,6 +38,13 @@ jobs:
       - name: Configure OpenCV environment
         run: ./scripts/setup-opencv-windows.ps1
 
+      - name: Show OpenCV configuration
+        run: |
+          Write-Host "OpenCV_DIR=$env:OpenCV_DIR"
+          Write-Host "OPENCV_LINK_LIBS=$env:OPENCV_LINK_LIBS"
+          Write-Host "OPENCV_LINK_PATHS=$env:OPENCV_LINK_PATHS"
+          Write-Host "FINDPIC_OPENCV_BIN_DIR=$env:FINDPIC_OPENCV_BIN_DIR"
+
       - name: Install npm dependencies
         run: npm ci
 

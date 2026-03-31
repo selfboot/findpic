@@ -54,16 +54,20 @@ function copyWindowsOpenCvRuntime(destinationDir) {
     return [];
   }
 
-  const copiedDlls = [];
-  for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
-    if (!entry.isFile() || !/^opencv_.*\.dll$/i.test(entry.name)) {
-      continue;
-    }
+  const availableDlls = fs
+    .readdirSync(sourceDir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && /^opencv_.*\.dll$/i.test(entry.name))
+    .map((entry) => entry.name);
 
-    const source = path.join(sourceDir, entry.name);
-    const destination = path.join(destinationDir, entry.name);
+  const preferredDlls = availableDlls.filter((name) => !/d\.dll$/i.test(name));
+  const dllsToCopy = preferredDlls.length > 0 ? preferredDlls : availableDlls;
+
+  const copiedDlls = [];
+  for (const fileName of dllsToCopy) {
+    const source = path.join(sourceDir, fileName);
+    const destination = path.join(destinationDir, fileName);
     fs.copyFileSync(source, destination);
-    copiedDlls.push(entry.name);
+    copiedDlls.push(fileName);
   }
 
   return copiedDlls;
@@ -78,8 +82,13 @@ function resolveOpenCvBinDir() {
     candidates.push(path.resolve(candidate));
   };
 
-  pushCandidate(process.env.FINDPIC_OPENCV_BIN_DIR);
-  pushCandidate(process.env.OPENCV_BIN_DIR);
+  for (const candidate of splitPaths(process.env.FINDPIC_OPENCV_BIN_DIR)) {
+    pushCandidate(candidate);
+  }
+
+  for (const candidate of splitPaths(process.env.OPENCV_BIN_DIR)) {
+    pushCandidate(candidate);
+  }
 
   for (const linkPath of splitPaths(process.env.OPENCV_LINK_PATHS)) {
     pushCandidate(path.resolve(linkPath, "..", "bin"));
@@ -119,10 +128,21 @@ function resolveOpenCvBinDir() {
       continue;
     }
 
-    const hasOpenCvDll = fs
-      .readdirSync(candidate)
-      .some((name) => /^opencv_.*\.dll$/i.test(name));
+    const hasOpenCvDll = fs.readdirSync(candidate).some((name) => {
+      return /^opencv_.*\.dll$/i.test(name) && !/d\.dll$/i.test(name);
+    });
     if (hasOpenCvDll) {
+      return candidate;
+    }
+  }
+
+  for (const candidate of candidates) {
+    if (!fs.existsSync(candidate) || !fs.statSync(candidate).isDirectory()) {
+      continue;
+    }
+
+    const hasAnyOpenCvDll = fs.readdirSync(candidate).some((name) => /^opencv_.*\.dll$/i.test(name));
+    if (hasAnyOpenCvDll) {
       return candidate;
     }
   }

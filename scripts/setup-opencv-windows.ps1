@@ -38,6 +38,14 @@ function Find-LatestSubdirectory {
     return $latest.FullName
 }
 
+function Join-PathList {
+    param(
+        [string[]]$Values
+    )
+
+    return (($Values | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }) -join ",")
+}
+
 function Set-ProcessAndGitHubEnvValue {
     param(
         [string]$Name,
@@ -85,31 +93,72 @@ if ($null -eq $openCvBuildRoot) {
 }
 
 $x64Root = Join-Path $openCvBuildRoot "x64"
-$toolchainRoot = Find-LatestSubdirectory $x64Root
-if ($null -eq $toolchainRoot) {
-    throw "OpenCV x64 toolchain directory was not found under $x64Root"
-}
-
-$libDir = Join-Path $toolchainRoot "lib"
-$binDir = Join-Path $toolchainRoot "bin"
 $includeDir = Join-Path $openCvBuildRoot "include"
 
-if (-not (Test-Path -LiteralPath $libDir -PathType Container)) {
-    throw "OpenCV lib directory was not found: $libDir"
-}
-if (-not (Test-Path -LiteralPath $binDir -PathType Container)) {
-    throw "OpenCV bin directory was not found: $binDir"
-}
 if (-not (Test-Path -LiteralPath $includeDir -PathType Container)) {
     throw "OpenCV include directory was not found: $includeDir"
 }
 
-$worldLib = Get-ChildItem -LiteralPath $libDir -Filter "opencv_world*.lib" |
-    Sort-Object Name -Descending |
-    Select-Object -First 1
+$toolchainRoots = @()
+if (Test-Path -LiteralPath $x64Root -PathType Container) {
+    $toolchainRoots = Get-ChildItem -LiteralPath $x64Root -Directory |
+        Where-Object { $_.Name -match '^vc\d+$' } |
+        Sort-Object Name -Descending
+}
+
+if ($toolchainRoots.Count -eq 0) {
+    $fallbackToolchainRoot = Find-LatestSubdirectory $x64Root
+    if ($null -eq $fallbackToolchainRoot) {
+        throw "OpenCV x64 toolchain directory was not found under $x64Root"
+    }
+    $toolchainRoots = @(Get-Item -LiteralPath $fallbackToolchainRoot)
+}
+
+$libDirs = @()
+$binDirs = @()
+foreach ($toolchainRoot in $toolchainRoots) {
+    $libDir = Join-Path $toolchainRoot.FullName "lib"
+    $binDir = Join-Path $toolchainRoot.FullName "bin"
+
+    if (Test-Path -LiteralPath $libDir -PathType Container) {
+        $libDirs += (Resolve-Path -LiteralPath $libDir).Path
+    }
+    if (Test-Path -LiteralPath $binDir -PathType Container) {
+        $binDirs += (Resolve-Path -LiteralPath $binDir).Path
+    }
+}
+
+if ($libDirs.Count -eq 0) {
+    throw "No OpenCV lib directories were found under $x64Root"
+}
+if ($binDirs.Count -eq 0) {
+    throw "No OpenCV bin directories were found under $x64Root"
+}
+
+$worldLib = $null
+foreach ($libDir in $libDirs) {
+    $worldLib = Get-ChildItem -LiteralPath $libDir -Filter "opencv_world*.lib" |
+        Where-Object { $_.Name -notmatch 'd\.lib$' } |
+        Sort-Object Name -Descending |
+        Select-Object -First 1
+    if ($null -ne $worldLib) {
+        break
+    }
+}
 
 if ($null -eq $worldLib) {
-    throw "opencv_world*.lib was not found in $libDir"
+    foreach ($libDir in $libDirs) {
+        $worldLib = Get-ChildItem -LiteralPath $libDir -Filter "opencv_world*.lib" |
+            Sort-Object Name -Descending |
+            Select-Object -First 1
+        if ($null -ne $worldLib) {
+            break
+        }
+    }
+}
+
+if ($null -eq $worldLib) {
+    throw "opencv_world*.lib was not found in $($libDirs -join ', ')"
 }
 
 $llvmBin = Find-FirstExistingDirectory @(
@@ -123,17 +172,20 @@ if ($null -eq $llvmBin) {
 
 Set-ProcessAndGitHubEnvValue -Name "OpenCV_DIR" -Value $openCvBuildRoot
 Set-ProcessAndGitHubEnvValue -Name "OPENCV_LINK_LIBS" -Value $worldLib.BaseName
-Set-ProcessAndGitHubEnvValue -Name "OPENCV_LINK_PATHS" -Value $libDir
+Set-ProcessAndGitHubEnvValue -Name "OPENCV_LINK_PATHS" -Value (Join-PathList $libDirs)
 Set-ProcessAndGitHubEnvValue -Name "OPENCV_INCLUDE_PATHS" -Value $includeDir
-Set-ProcessAndGitHubEnvValue -Name "FINDPIC_OPENCV_BIN_DIR" -Value $binDir
+Set-ProcessAndGitHubEnvValue -Name "FINDPIC_OPENCV_BIN_DIR" -Value (Join-PathList $binDirs)
 Set-ProcessAndGitHubEnvValue -Name "FINDPIC_REQUIRE_OPENCV_RUNTIME" -Value "1"
 Set-ProcessAndGitHubEnvValue -Name "LIBCLANG_PATH" -Value $llvmBin
+Set-ProcessAndGitHubEnvValue -Name "OPENCV_DISABLE_PROBES" -Value "pkg_config,cmake,vcpkg,vcpkg_cmake"
 
-Add-PathEntry -Value $binDir
+foreach ($binDir in $binDirs) {
+    Add-PathEntry -Value $binDir
+}
 Add-PathEntry -Value $llvmBin
 
 Write-Host "Configured OpenCV build root: $openCvBuildRoot"
-Write-Host "Configured OpenCV lib dir: $libDir"
-Write-Host "Configured OpenCV bin dir: $binDir"
+Write-Host "Configured OpenCV lib dirs: $($libDirs -join ', ')"
+Write-Host "Configured OpenCV bin dirs: $($binDirs -join ', ')"
 Write-Host "Configured OpenCV import lib: $($worldLib.Name)"
 Write-Host "Configured LLVM bin dir: $llvmBin"
