@@ -172,6 +172,7 @@ function forwardLineChunks(stream, onLine) {
 
 function runBackendSearch(payload) {
   const invocation = resolveBackendInvocation();
+  const backendCwd = resolveBackendCwd(invocation);
   if (invocation.mode === "cargo") {
     mainWindow?.webContents.send(
       "search:log",
@@ -181,6 +182,13 @@ function runBackendSearch(payload) {
     mainWindow?.webContents.send("search:log", "已启动检索核心（已编译版本）。");
   } else if (invocation.mode === "packaged") {
     mainWindow?.webContents.send("search:log", "已启动检索核心。");
+  }
+
+  if (invocation.mode !== "cargo" && !fs.existsSync(invocation.command)) {
+    return Promise.resolve({
+      success: false,
+      error: `检索核心文件不存在：${invocation.command}`
+    });
   }
 
   return new Promise((resolve, reject) => {
@@ -201,8 +209,8 @@ function runBackendSearch(payload) {
     };
 
     const child = spawn(invocation.command, invocation.args, {
-      cwd: projectRoot,
-      env: buildBackendEnv(),
+      cwd: backendCwd,
+      env: buildBackendEnv(invocation),
       stdio: ["pipe", "pipe", "pipe"]
     });
 
@@ -250,13 +258,31 @@ function runBackendSearch(payload) {
   });
 }
 
-function buildBackendEnv() {
+function resolveBackendCwd(invocation) {
+  if (invocation.mode === "cargo") {
+    return projectRoot;
+  }
+
+  if (invocation.command && fs.existsSync(invocation.command)) {
+    return path.dirname(invocation.command);
+  }
+
+  return app.isPackaged ? process.resourcesPath : projectRoot;
+}
+
+function buildBackendEnv(invocation) {
   const env = { ...process.env };
   if (process.platform === "darwin") {
     env.PKG_CONFIG_PATH = env.PKG_CONFIG_PATH
       ? `${macPkgConfigPath}:${env.PKG_CONFIG_PATH}`
       : macPkgConfigPath;
   }
+
+  if (process.platform === "win32" && invocation?.command) {
+    const binaryDir = path.dirname(invocation.command);
+    env.PATH = env.PATH ? `${binaryDir};${env.PATH}` : binaryDir;
+  }
+
   return env;
 }
 
